@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pablo Picasso — Interactive Crossword Puzzle</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Fredoka (playful educational headings) & Inter (clean UI) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --bg-paper: #faf7f2;
+      --accent-teal: #0d9488;
+      --accent-teal-soft: #ccfbf1;
+      --accent-amber: #d97706;
+      --accent-amber-soft: #fef3c7;
+      --cell-border: #334155;
+    }
+
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: var(--bg-paper);
+      background-image: radial-gradient(#e5dfd5 1px, transparent 1px);
+      background-size: 22px 22px;
+      color: #1e293b;
+    }
+
+    h1, h2, .font-display {
+      font-family: 'Fredoka', sans-serif;
+    }
+
+    /* Crossword Grid Container */
+    .crossword-grid {
+      display: grid;
+      grid-template-columns: repeat(14, minmax(0, 1fr));
+      gap: 2px;
+      width: 100%;
+      max-width: 560px;
+      margin: 0 auto;
+      user-select: none;
+    }
+
+    /* Individual Grid Cell */
+    .cw-cell {
+      position: relative;
+      aspect-ratio: 1 / 1;
+      width: 100%;
+    }
+
+    .cw-cell-empty {
+      background: transparent;
+      pointer-events: none;
+    }
+
+    .cw-cell-active {
+      background-color: #ffffff;
+      border: 1.5px solid var(--cell-border);
+      border-radius: 5px;
+      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease, box-shadow 0.15s ease;
+      cursor: text;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+    }
+
+    .cw-cell-active:hover {
+      border-color: var(--accent-teal);
+    }
+
+    /* Highlighted Word */
+    .cw-cell-active.in-word {
+      background-color: #e6fffa;
+      border-color: #14b8a6;
+    }
+
+    /* Currently Focused Cell */
+    .cw-cell-active.is-focused {
+      background-color: #fef3c7;
+      border-color: #d97706;
+      box-shadow: 0 0 0 2.5px rgba(217, 119, 6, 0.35);
+      z-index: 10;
+      transform: scale(1.04);
+    }
+
+    /* Validation States */
+    .cw-cell-active.is-correct {
+      background-color: #dcfce7;
+      border-color: #16a34a;
+      color: #166534;
+    }
+
+    .cw-cell-active.is-incorrect {
+      background-color: #fee2e2;
+      border-color: #dc2626;
+      color: #991b1b;
+    }
+
+    /* Keep focus visible even on checked cells */
+    .cw-cell-active.is-focused.is-correct,
+    .cw-cell-active.is-focused.is-incorrect {
+      box-shadow: 0 0 0 2.5px rgba(217, 119, 6, 0.45);
+    }
+
+    /* Small Cell Number */
+    .cw-num {
+      position: absolute;
+      top: 1px;
+      left: 3px;
+      font-size: clamp(7px, 1.5vw, 10px);
+      font-weight: 700;
+      line-height: 1;
+      color: #0f766e;
+      pointer-events: none;
+      z-index: 2;
+    }
+
+    /* Letter Input inside Cell */
+    .cw-input {
+      width: 100%;
+      height: 100%;
+      border: none;
+      outline: none;
+      background: transparent;
+      text-align: center;
+      font-family: 'Fredoka', sans-serif;
+      font-weight: 600;
+      font-size: clamp(12px, 2.6vw, 20px);
+      text-transform: uppercase;
+      color: inherit;
+      caret-color: transparent;
+      cursor: text;
+      padding: 4px 0 0 0;
+    }
+
+    /* Clue Item Styling */
+    .clue-item {
+      transition: all 0.15s ease;
+      border-left: 3px solid transparent;
+    }
+
+    .clue-item:hover {
+      background-color: #f0fdfa;
+      border-left-color: #5eead4;
+    }
+
+    .clue-item.active-clue {
+      background-color: #fef3c7;
+      border-left-color: #d97706;
+      font-weight: 600;
+    }
+
+    /* Playful Game Buttons */
+    .btn-game {
+      transition: transform 0.12s ease, box-shadow 0.12s ease, background-color 0.2s ease;
+    }
+    .btn-game:not(:disabled):active {
+      transform: translateY(1px);
+    }
+
+    /* Confetti Canvas */
+    #confetti-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 50;
+    }
+  </style>
+</head>
+<body class="min-h-screen py-5 px-3 sm:px-6 lg:px-8">
+
+  <!-- Confetti Canvas for 100% Victory -->
+  <canvas id="confetti-canvas"></canvas>
+
+  <div class="max-w-6xl mx-auto">
+    <!-- Header Card -->
+    <header class="bg-white rounded-2xl shadow-sm border border-amber-200/80 p-4 sm:p-6 mb-5 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <div class="flex items-center gap-3.5">
+        <div class="w-12 h-12 rounded-xl bg-gradient-to-br from-teal-500 to-teal-600 text-white flex items-center justify-center shadow-md shrink-0 text-2xl" aria-hidden="true">
+          🎨
+        </div>
+        <div>
+          <h1 class="text-2xl sm:text-3xl font-bold text-slate-800 tracking-tight">
+            Pablo Picasso Crossword
+          </h1>
+          <p class="text-sm text-slate-500 mt-0.5">
+            Click any square to type. Fill all 47 squares to unlock <span class="font-semibold text-teal-700">Check Answer</span>!
+          </p>
+        </div>
+      </div>
+
+      <!-- Live Progress Pill -->
+      <div class="flex flex-col sm:items-end gap-1.5 min-w-[210px]">
+        <div class="flex items-center justify-between sm:justify-end gap-3 w-full">
+          <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Progress</span>
+          <span id="progress-text" class="text-sm font-bold text-teal-700 bg-teal-50 border border-teal-200 px-3 py-0.5 rounded-full">
+            Filled: 0 / 47
+          </span>
+        </div>
+        <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
+          <div id="progress-bar" class="h-full bg-gradient-to-r from-teal-400 to-amber-400 transition-all duration-300 rounded-full" style="width: 0%;"></div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Result Banner (Hidden until checked) -->
+    <div id="result-banner" class="hidden mb-5 rounded-2xl p-4 sm:p-5 border shadow-sm transition-all">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <span id="result-icon" class="text-3xl"></span>
+          <div>
+            <h2 id="result-title" class="text-lg sm:text-xl font-bold"></h2>
+            <p id="result-details" class="text-sm mt-0.5"></p>
+          </div>
+        </div>
+        <button id="dismiss-banner-btn" class="self-start sm:self-center text-xs font-semibold px-3 py-1.5 rounded-lg bg-white/80 hover:bg-white border border-slate-200 text-slate-600 transition">
+          Hide
+        </button>
+      </div>
+    </div>
+
+    <!-- Main Two-Column Layout -->
+    <main class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+      <!-- Left Column: Clues Panel -->
+      <section class="lg:col-span-5 bg-white rounded-2xl shadow-sm border border-slate-200/90 p-4 sm:p-6 order-2 lg:order-1">
+        <!-- Active Clue Spotlight -->
+        <div id="active-clue-box" class="mb-5 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950">
+          <div class="flex items-center justify-between mb-1">
+            <span id="active-clue-label" class="text-xs font-bold uppercase tracking-wider text-amber-700">
+              Select a square or clue
+            </span>
+            <button id="toggle-dir-btn" class="text-xs font-semibold px-2.5 py-1 rounded-md bg-white border border-amber-300 text-amber-800 hover:bg-amber-100 transition">
+              Switch Across / Down
+            </button>
+          </div>
+          <p id="active-clue-text" class="text-sm font-medium text-slate-700">
+            Click any white square on the board or pick a clue below to begin.
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-5">
+          <!-- Across Clues -->
+          <div>
+            <div class="flex items-center gap-2 pb-2 mb-2.5 border-b-2 border-teal-500/30">
+              <span class="w-2.5 h-2.5 rounded-full bg-teal-500"></span>
+              <h2 class="text-lg font-bold text-teal-800">Across</h2>
+            </div>
+            <ul id="clues-across" class="space-y-1.5 text-sm text-slate-700"></ul>
+          </div>
+
+          <!-- Down Clues -->
+          <div>
+            <div class="flex items-center gap-2 pb-2 mb-2.5 border-b-2 border-amber-500/30">
+              <span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+              <h2 class="text-lg font-bold text-amber-800">Down</h2>
+            </div>
+            <ul id="clues-down" class="space-y-1.5 text-sm text-slate-700"></ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Column: Crossword Grid & Controls -->
+      <section class="lg:col-span-7 bg-white rounded-2xl shadow-sm border border-slate-200/90 p-3 sm:p-6 order-1 lg:order-2 flex flex-col items-center">
+        <!-- Crossword Grid -->
+        <div id="crossword-grid" class="crossword-grid" role="grid" aria-label="Pablo Picasso Crossword Puzzle"></div>
+
+        <!-- Action Buttons Row -->
+        <div class="w-full max-w-[560px] mt-6 pt-5 border-t border-slate-100 flex flex-col items-center gap-3">
+          <div class="flex flex-wrap items-center justify-center gap-3 w-full">
+            <button
+              id="check-btn"
+              disabled
+              title="Complete all squares to check answers"
+              class="btn-game flex-1 sm:flex-none min-w-[190px] px-6 py-3 rounded-xl font-display font-semibold text-base shadow-sm flex items-center justify-center gap-2 bg-slate-200 text-slate-400 cursor-not-allowed border border-slate-300"
+            >
+              <span>✓</span>
+              <span>Check Answer</span>
+            </button>
+
+            <button
+              id="reset-btn"
+              class="btn-game px-5 py-3 rounded-xl font-display font-semibold text-base bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 shadow-sm flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>↺</span>
+              <span>Reset</span>
+            </button>
+          </div>
+
+          <p id="helper-note" class="text-xs text-slate-500 text-center">
+            Complete all 47 squares to unlock the Check Answer button.
+          </p>
+        </div>
+      </section>
+
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* =====================================================================
+       * 1. EXACT PUZZLE DATA (16 rows: 0–15, 14 cols: 0–13)
+       * ===================================================================== */
+      const ROWS = 16;
+      const COLS = 14;
+
+      const WORDS = [
+        // Across
+        {
+          id: '3-across',
+          number: 3,
+          direction: 'across',
+          answer: 'MALAGA',
+          row: 5,
+          col: 8,
+          clue: 'Pablo Picasso was born in ______ (6)'
+        },
+        {
+          id: '6-across',
+          number: 6,
+          direction: 'across',
+          answer: 'LAPIZ',
+          row: 8,
+          col: 9,
+          clue: "Picasso's first word was ______ (5)"
+        },
+        {
+          id: '8-across',
+          number: 8,
+          direction: 'across',
+          answer: 'CIRCUS',
+          row: 10,
+          col: 4,
+          clue: 'During his Rose Period, Picasso liked to paint scenes from the ______ (6)'
+        },
+        {
+          id: '9-across',
+          number: 9,
+          direction: 'across',
+          answer: 'PARIS',
+          row: 14,
+          col: 0,
+          clue: 'Picasso spent most of his life working in ______ (5)'
+        },
+        // Down
+        {
+          id: '1-down',
+          number: 1,
+          direction: 'down',
+          answer: 'COLLAGE',
+          row: 0,
+          col: 12,
+          clue: 'Picasso used scraps of wallpaper to create a ______ (7)'
+        },
+        {
+          id: '2-down',
+          number: 2,
+          direction: 'down',
+          answer: 'WARM',
+          row: 2,
+          col: 8,
+          clue: 'Once, Picasso was so poor he had to burn his art to stay ______ (4)'
+        },
+        {
+          id: '4-down',
+          number: 4,
+          direction: 'down',
+          answer: 'ANGLES',
+          row: 5,
+          col: 9,
+          clue: 'In Cubism art, objects are drawn from different ______ (6)'
+        },
+        {
+          id: '5-down',
+          number: 5,
+          direction: 'down',
+          answer: 'PERIOD',
+          row: 8,
+          col: 6,
+          clue: 'Picasso grieved his friend Carles during his Blue ______ (6)'
+        },
+        {
+          id: '7-down',
+          number: 7,
+          direction: 'down',
+          answer: 'PRADO',
+          row: 8,
+          col: 11,
+          clue: 'Picasso was inspired by the art shown in El ______ (5)'
+        },
+        {
+          id: '8-down',
+          number: 8,
+          direction: 'down',
+          answer: 'CUBISM',
+          row: 10,
+          col: 4,
+          clue: 'With his friend Georges, Picasso invented ______ (6)'
+        }
+      ];
+
+      const CELL_NUMBERS = {
+        '0,12': '1',
+        '2,8': '2',
+        '5,8': '3',
+        '5,9': '4',
+        '8,6': '5',
+        '8,9': '6',
+        '8,11': '7',
+        '10,4': '8',
+        '14,0': '9'
+      };
+
+      /* =====================================================================
+       * 2. STATE & DATA STRUCTURES
+       * ===================================================================== */
+      // gridData[r][c] = null or { r, c, solution, value, words: { across?: wordObj, down?: wordObj }, el, inputEl }
+      const gridData = Array.from({ length: ROWS }, () => Array(COLS).fill(null));
+      const activeCells = []; // Flat list of all 47 active cell objects
+
+      let focusedCell = null; // { r, c }
+      let activeDirection = 'across'; // 'across' | 'down'
+
+      // Populate gridData from WORDS
+      WORDS.forEach((word) => {
+        word.cells = [];
+        for (let i = 0; i < word.answer.length; i++) {
+          const r = word.direction === 'across' ? word.row : word.row + i;
+          const c = word.direction === 'across' ? word.col + i : word.col;
+
+          if (!gridData[r][c]) {
+            const cellObj = {
+              r,
+              c,
+              solution: word.answer[i],
+              value: '',
+              words: {},
+              el: null,
+              inputEl: null
+            };
+            gridData[r][c] = cellObj;
+            activeCells.push(cellObj);
+          }
+          gridData[r][c].words[word.direction] = word;
+          word.cells.push(gridData[r][c]);
+        }
+      });
+
+      const TOTAL_CELLS = activeCells.length; // 47
+
+      /* =====================================================================
+       * 3. DOM REFERENCES
+       * ===================================================================== */
+      const gridEl = document.getElementById('crossword-grid');
+      const cluesAcrossEl = document.getElementById('clues-across');
+      const cluesDownEl = document.getElementById('clues-down');
+      const progressTextEl = document.getElementById('progress-text');
+      const progressBarEl = document.getElementById('progress-bar');
+      const checkBtn = document.getElementById('check-btn');
+      const resetBtn = document.getElementById('reset-btn');
+      const helperNoteEl = document.getElementById('helper-note');
+      const activeClueLabelEl = document.getElementById('active-clue-label');
+      const activeClueTextEl = document.getElementById('active-clue-text');
+      const toggleDirBtn = document.getElementById('toggle-dir-btn');
+      const resultBannerEl = document.getElementById('result-banner');
+      const resultIconEl = document.getElementById('result-icon');
+      const resultTitleEl = document.getElementById('result-title');
+      const resultDetailsEl = document.getElementById('result-details');
+      const dismissBannerBtn = document.getElementById('dismiss-banner-btn');
+
+      /* =====================================================================
+       * 4. RENDER GRID & CLUES
+       * ===================================================================== */
+      function buildGrid() {
+        gridEl.innerHTML = '';
+        for (let r = 0; r < ROWS; r++) {
+          for (let c = 0; c < COLS; c++) {
+            const cellData = gridData[r][c];
+            const cellDiv = document.createElement('div');
+            cellDiv.className = 'cw-cell ' + (cellData ? 'cw-cell-active' : 'cw-cell-empty');
+
+            if (cellData) {
+              const key = `${r},${c}`;
+              if (CELL_NUMBERS[key]) {
+                const numSpan = document.createElement('span');
+                numSpan.className = 'cw-num';
+                numSpan.textContent = CELL_NUMBERS[key];
+                cellDiv.appendChild(numSpan);
+              }
+
+              const input = document.createElement('input');
+              input.type = 'text';
+              input.maxLength = 1;
+              input.autocomplete = 'off';
+              input.autocorrect = 'off';
+              input.autocapitalize = 'characters';
+              input.spellcheck = false;
+              input.className = 'cw-input';
+              input.setAttribute('aria-label', `Row ${r + 1}, Column ${c + 1}`);
+
+              // Mouse / Touch click handler
+              cellDiv.addEventListener('mousedown', (e) => {
+                // Prevent default only if already focused so we can toggle direction cleanly
+                if (focusedCell && focusedCell.r === r && focusedCell.c === c) {
+                  if (cellData.words.across && cellData.words.down) {
+                    activeDirection = activeDirection === 'across' ? 'down' : 'across';
+                    updateHighlights();
+                  }
+                } else {
+                  selectCell(r, c);
+                }
+              });
+
+              input.addEventListener('focus', () => {
+                if (!focusedCell || focusedCell.r !== r || focusedCell.c !== c) {
+                  selectCell(r, c, true);
+                }
+              });
+
+              // Handle letter typing
+              input.addEventListener('input', (e) => {
+                const raw = e.target.value.replace(/[^a-zA-Z]/g, '').toUpperCase();
+                const letter = raw.slice(-1);
+                e.target.value = letter;
+                cellData.value = letter;
+
+                // Clear validation state on this cell when edited
+                cellData.el.classList.remove('is-correct', 'is-incorrect');
+                updateProgress();
+
+                if (letter) {
+                  moveWithinActiveWord(1);
+                }
+              });
+
+              // Handle Backspace, Arrows, Enter, Space
+              input.addEventListener('keydown', (e) => {
+                if (e.key === 'Backspace') {
+                  e.preventDefault();
+                  if (cellData.value) {
+                    cellData.value = '';
+                    input.value = '';
+                    cellData.el.classList.remove('is-correct', 'is-incorrect');
+                    updateProgress();
+                  } else {
+                    const prev = getStepInActiveWord(-1);
+                    if (prev) {
+                      selectCell(prev.r, prev.c, false, activeDirection);
+                      prev.value = '';
+                      prev.inputEl.value = '';
+                      prev.el.classList.remove('is-correct', 'is-incorrect');
+                      updateProgress();
+                    }
+                  }
+                } else if (e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  moveArrow(0, 1);
+                } else if (e.key === 'ArrowLeft') {
+                  e.preventDefault();
+                  moveArrow(0, -1);
+                } else if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  moveArrow(1, 0);
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  moveArrow(-1, 0);
+                } else if (e.key === ' ' || e.key === 'Enter') {
+                  e.preventDefault();
+                  if (cellData.words.across && cellData.words.down) {
+                    activeDirection = activeDirection === 'across' ? 'down' : 'across';
+                    updateHighlights();
+                  }
+                } else if (/^[a-zA-Z]$/.test(e.key)) {
+                  // Allow overwriting an existing letter smoothly
+                  e.preventDefault();
+                  const letter = e.key.toUpperCase();
+                  cellData.value = letter;
+                  input.value = letter;
+                  cellData.el.classList.remove('is-correct', 'is-incorrect');
+                  updateProgress();
+                  moveWithinActiveWord(1);
+                }
+              });
+
+              cellDiv.appendChild(input);
+              cellData.el = cellDiv;
+              cellData.inputEl = input;
+            }
+
+            gridEl.appendChild(cellDiv);
+          }
+        }
+      }
+
+      function buildClues() {
+        cluesAcrossEl.innerHTML = '';
+        cluesDownEl.innerHTML = '';
+
+        WORDS.forEach((word) => {
+          const li = document.createElement('li');
+          li.className = 'clue-item p-2 rounded-lg cursor-pointer flex items-start gap-2';
+          li.dataset.wordId = word.id;
+          li.innerHTML = `
+            <span class="font-bold ${word.direction === 'across' ? 'text-teal-700' : 'text-amber-700'} min-w-[20px]">${word.number}.</span>
+            <span class="leading-snug">${word.clue}</span>
+          `;
+
+          li.addEventListener('click', () => {
+            activeDirection = word.direction;
+            selectCell(word.row, word.col, false, word.direction);
+          });
+
+          if (word.direction === 'across') {
+            cluesAcrossEl.appendChild(li);
+          } else {
+            cluesDownEl.appendChild(li);
+          }
+        });
+      }
+
+      /* =====================================================================
+       * 5. SELECTION & SMART NAVIGATION
+       * ===================================================================== */
+      function selectCell(r, c, fromFocus = false, forcedDir = null) {
+        const cell = gridData[r][c];
+        if (!cell) return;
+
+        focusedCell = { r, c };
+
+        if (forcedDir && cell.words[forcedDir]) {
+          activeDirection = forcedDir;
+        } else if (!cell.words[activeDirection]) {
+          // Switch to the only available direction for this cell
+          activeDirection = cell.words.across ? 'across' : 'down';
+        }
+
+        if (!fromFocus && document.activeElement !== cell.inputEl) {
+          cell.inputEl.focus({ preventScroll: true });
+        }
+
+        updateHighlights();
+      }
+
+      function getActiveWord() {
+        if (!focusedCell) return null;
+        const cell = gridData[focusedCell.r][focusedCell.c];
+        return cell.words[activeDirection] || cell.words.across || cell.words.down || null;
+      }
+
+      function getStepInActiveWord(delta) {
+        const word = getActiveWord();
+        if (!word || !focusedCell) return null;
+        const idx = word.cells.findIndex((c) => c.r === focusedCell.r && c.c === focusedCell.c);
+        const nextIdx = idx + delta;
+        if (nextIdx >= 0 && nextIdx < word.cells.length) {
+          return word.cells[nextIdx];
+        }
+        return null;
+      }
+
+      function moveWithinActiveWord(delta) {
+        const target = getStepInActiveWord(delta);
+        if (target) {
+          selectCell(target.r, target.c, false, activeDirection);
+        }
+      }
+
+      function moveArrow(dr, dc) {
+        if (!focusedCell) return;
+        let r = focusedCell.r + dr;
+        let c = focusedCell.c + dc;
+
+        // Step in the arrow direction until an active cell is found or out of bounds
+        while (r >= 0 && r < ROWS && c >= 0 && c < COLS) {
+          if (gridData[r][c]) {
+            const preferredDir = dc !== 0 ? 'across' : 'down';
+            selectCell(r, c, false, gridData[r][c].words[preferredDir] ? preferredDir : null);
+            return;
+          }
+          r += dr;
+          c += dc;
+        }
+      }
+
+      function updateHighlights() {
+        // Clear previous highlights
+        activeCells.forEach((cell) => {
+          cell.el.classList.remove('is-focused', 'in-word');
+        });
+        document.querySelectorAll('.clue-item').forEach((el) => {
+          el.classList.remove('active-clue');
+        });
+
+        if (!focusedCell) return;
+
+        const currentCell = gridData[focusedCell.r][focusedCell.c];
+        const word = getActiveWord();
+
+        if (word) {
+          word.cells.forEach((c) => c.el.classList.add('in-word'));
+
+          // Highlight clue in list
+          const clueEl = document.querySelector(`.clue-item[data-word-id="${word.id}"]`);
+          if (clueEl) {
+            clueEl.classList.add('active-clue');
+          }
+
+          // Update spotlight box
+          activeClueLabelEl.textContent = `${word.number} ${word.direction.toUpperCase()}`;
+          activeClueTextEl.textContent = word.clue;
+        }
+
+        currentCell.el.classList.add('is-focused');
+      }
+
+      /* =====================================================================
+       * 6. PROGRESS TRACKING & LOCKED CHECK BUTTON
+       * ===================================================================== */
+      function updateProgress() {
+        const filledCount = activeCells.filter((c) => c.value.length === 1).length;
+        const pct = Math.round((filledCount / TOTAL_CELLS) * 100);
+
+        progressTextEl.textContent = `Filled: ${filledCount} / ${TOTAL_CELLS}`;
+        progressBarEl.style.width = `${pct}%`;
+
+        if (filledCount === TOTAL_CELLS) {
+          checkBtn.disabled = false;
+          checkBtn.title = 'Check all your answers!';
+          checkBtn.className =
+            'btn-game flex-1 sm:flex-none min-w-[190px] px-6 py-3 rounded-xl font-display font-semibold text-base shadow-md flex items-center justify-center gap-2 bg-gradient-to-r from-teal-500 to-teal-600 hover:from-teal-600 hover:to-teal-700 text-white cursor-pointer border border-teal-600';
+          helperNoteEl.textContent = 'All 47 squares filled! Click "Check Answer" to see your score.';
+          helperNoteEl.className = 'text-xs font-medium text-teal-700 text-center';
+        } else {
+          checkBtn.disabled = true;
+          checkBtn.title = 'Complete all squares to check answers';
+          checkBtn.className =
+            'btn-game flex-1 sm:flex-none min-w-[190px] px-6 py-3 rounded-xl font-display font-semibold text-base shadow-sm flex items-center justify-center gap-2 bg-slate-200 text-slate-400 cursor-not-allowed border border-slate-300';
+          const remaining = TOTAL_CELLS - filledCount;
+          helperNoteEl.textContent = `Complete ${remaining} more ${remaining === 1 ? 'square' : 'squares'} to unlock Check Answer.`;
+          helperNoteEl.className = 'text-xs text-slate-500 text-center';
+        }
+      }
+
+      /* =====================================================================
+       * 7. CHECK ANSWERS & RESET
+       * ===================================================================== */
+      function checkAnswers() {
+        let correctLetters = 0;
+
+        activeCells.forEach((cell) => {
+          cell.el.classList.remove('is-correct', 'is-incorrect');
+          if (cell.value === cell.solution) {
+            cell.el.classList.add('is-correct');
+            correctLetters++;
+          } else {
+            cell.el.classList.add('is-incorrect');
+          }
+        });
+
+        let correctWords = 0;
+        WORDS.forEach((word) => {
+          const isWordCorrect = word.cells.every((c) => c.value === c.solution);
+          if (isWordCorrect) correctWords++;
+        });
+
+        const isPerfect = correctLetters === TOTAL_CELLS;
+
+        resultBannerEl.classList.remove(
+          'hidden',
+          'bg-emerald-50',
+          'border-emerald-300',
+          'text-emerald-900',
+          'bg-amber-50',
+          'border-amber-300',
+          'text-amber-900'
+        );
+
+        if (isPerfect) {
+          resultBannerEl.classList.add('bg-emerald-50', 'border-emerald-300', 'text-emerald-900');
+          resultIconEl.textContent = '🎉';
+          resultTitleEl.textContent = 'Masterpiece! 100% Correct!';
+          resultDetailsEl.textContent = `You solved all ${TOTAL_CELLS} / ${TOTAL_CELLS} letters and all ${WORDS.length} / ${WORDS.length} Picasso clues!`;
+          launchConfetti();
+        } else {
+          resultBannerEl.classList.add('bg-amber-50', 'border-amber-300', 'text-amber-900');
+          resultIconEl.textContent = '🖌️';
+          resultTitleEl.textContent = `Great effort! ${correctWords} / ${WORDS.length} words correct`;
+          resultDetailsEl.textContent = `You got ${correctLetters} / ${TOTAL_CELLS} letters right. Red squares need another look — click any square to fix it and check again!`;
+        }
+
+        resultBannerEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+
+      function resetPuzzle() {
+        activeCells.forEach((cell) => {
+          cell.value = '';
+          cell.inputEl.value = '';
+          cell.el.classList.remove('is-correct', 'is-incorrect');
+        });
+        resultBannerEl.classList.add('hidden');
+        updateProgress();
+        // Focus the first clue (1 Down)
+        selectCell(0, 12, false, 'down');
+      }
+
+      /* =====================================================================
+       * 8. CELEBRATORY CONFETTI ANIMATION
+       * ===================================================================== */
+      function launchConfetti() {
+        const canvas = document.getElementById('confetti-canvas');
+        const ctx = canvas.getContext('2d');
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        const colors = ['#0d9488', '#f59e0b', '#ef4444', '#3b82f6', '#10b981', '#ec4899'];
+        const particles = Array.from({ length: 130 }, () => ({
+          x: Math.random() * canvas.width,
+          y: Math.random() * -canvas.height * 0.6,
+          w: Math.random() * 9 + 5,
+          h: Math.random() * 6 + 4,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          vx: (Math.random() - 0.5) * 3.5,
+          vy: Math.random() * 3.5 + 2.5,
+          rot: Math.random() * Math.PI * 2,
+          vRot: (Math.random() - 0.5) * 0.15
+        }));
+
+        let frame = 0;
+        function animate() {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+          let active = 0;
+
+          particles.forEach((p) => {
+            p.x += p.vx;
+            p.y += p.vy;
+            p.rot += p.vRot;
+
+            if (p.y < canvas.height + 20) {
+              active++;
+              ctx.save();
+              ctx.translate(p.x, p.y);
+              ctx.rotate(p.rot);
+              ctx.fillStyle = p.color;
+              ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+              ctx.restore();
+            }
+          });
+
+          frame++;
+          if (active > 0 && frame < 240) {
+            requestAnimationFrame(animate);
+          } else {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+          }
+        }
+
+        requestAnimationFrame(animate);
+      }
+
+      /* =====================================================================
+       * 9. EVENT LISTENERS & INIT
+       * ===================================================================== */
+      checkBtn.addEventListener('click', () => {
+        if (!checkBtn.disabled) checkAnswers();
+      });
+
+      resetBtn.addEventListener('click', resetPuzzle);
+
+      dismissBannerBtn.addEventListener('click', () => {
+        resultBannerEl.classList.add('hidden');
+      });
+
+      toggleDirBtn.addEventListener('click', () => {
+        if (!focusedCell) {
+          selectCell(5, 8, false, 'across');
+          return;
+        }
+        const cell = gridData[focusedCell.r][focusedCell.c];
+        if (cell.words.across && cell.words.down) {
+          activeDirection = activeDirection === 'across' ? 'down' : 'across';
+          updateHighlights();
+          cell.inputEl.focus({ preventScroll: true });
+        }
+      });
+
+      // Initialize the game
+      buildGrid();
+      buildClues();
+      updateProgress();
+      // Start focused on 3 Across (MALAGA) or 1 Down (COLLAGE)
+      selectCell(0, 12, false, 'down');
+    })();
+  </script>
+</body>
+</html>
